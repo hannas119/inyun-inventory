@@ -108,6 +108,8 @@
   .suspect-verify{opacity:.7;font-style:italic;}
   /* reconciliation screen */
   .rec-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0 12px;}
+  .rec-cards-5{grid-template-columns:repeat(5,1fr);}
+  .rec-card.nobc .rn{color:#7a5c00;}
   .rec-card{background:var(--paper);border:2px solid var(--line);border-radius:12px;padding:13px 14px;cursor:pointer;transition:.12s;}
   .rec-card:hover{filter:brightness(.98);} .rec-card.active{border-color:var(--brand);box-shadow:0 2px 10px rgba(29,110,86,.12);}
   .rec-card .rn{font-size:22px;font-weight:700;} .rec-card .rl{font-size:11px;color:var(--muted);margin-top:2px;} .rec-card .rh{font-size:10px;color:#a9ada6;margin-top:4px;}
@@ -343,11 +345,12 @@
         <button onclick="showScan()">← Back to scanning</button>
       </div>
       <p class="sub" id="recPartialBanner" style="color:#8a6d00;margin-top:8px"></p>
-      <div class="rec-cards" id="recCards">
+      <div class="rec-cards rec-cards-5" id="recCards">
         <div class="rec-card matched" onclick="recToggle('matched')"><div class="rn" id="rn_matched">0</div><div class="rl">Matched</div><div class="rh">click to search</div></div>
         <div class="rec-card under" onclick="recToggle('under')"><div class="rn" id="rn_under">0</div><div class="rl">Underage</div><div class="rh">click to reconcile</div></div>
         <div class="rec-card over" onclick="recToggle('over')"><div class="rn" id="rn_over">0</div><div class="rl">Overage</div><div class="rh">worklist</div></div>
         <div class="rec-card unk" onclick="recToggle('unknown')"><div class="rn" id="rn_unknown">0</div><div class="rl">Unknown</div><div class="rh">worklist</div></div>
+        <div class="rec-card nobc" onclick="recToggle('nobarcode')"><div class="rn" id="rn_nobarcode">0</div><div class="rl">No Barcode</div><div class="rh">click to reconcile</div></div>
       </div>
       <div class="rec-money">
         <div class="rec-mbox"><div class="rbig" id="recOutVal">—</div><div class="rl">Underage outstanding (correct down)</div><div class="rsplit" id="recUnderSplit"></div></div>
@@ -382,6 +385,16 @@
         <div class="row" style="margin-bottom:10px"><input type="text" id="rec_matched_search" placeholder="Search product, vendor, barcode…" oninput="recRenderMatched()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px"><button onclick="recShowAllMatched()">Show all</button></div>
         <div class="tablescroll"><table><thead><tr><th>Product</th><th>Vendor</th><th class="num">Qty</th><th>Barcode</th></tr></thead><tbody id="rec_matched_body"></tbody></table></div>
         <p class="tag" id="rec_matched_foot" style="margin-top:8px"></p>
+      </div>
+      <div class="rec-detail" id="rd_nobarcode">
+        <div class="action">These items have <b>no barcode</b> in Shopify, so they can't be scanned (the store doesn't barcode most jewelry). They aren't counted as underage. Walk the items and check "Present" for each one you can physically find, or enter the actual quantity. Anything left unconfirmed is a record to verify — and a reminder to assign a barcode.</div>
+        <div class="row" style="margin-bottom:10px">
+          <input type="text" id="rec_nobc_search" placeholder="Search product, vendor…" oninput="recRenderNobc()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px">
+          <button onclick="recMarkVendorNobc()">Confirm all of a vendor…</button>
+          <button onclick="recExportNobc()">Export No-Barcode CSV</button>
+        </div>
+        <div class="tablescroll"><table><thead><tr><th>Present?</th><th class="num">Value</th><th>Product</th><th>Vendor</th><th class="num">Exp</th><th class="num">Actual</th></tr></thead><tbody id="rec_nobc_body"></tbody></table></div>
+        <p class="tag" id="rec_nobc_foot" style="margin-top:8px"></p>
       </div>
     </div>
   </div>
@@ -628,8 +641,6 @@ function readFile(file){
         const vendor=iVendor>=0?vendorCarry:'';
         const barcode=iBar>=0?(row[iBar]||'').trim():'';
         const sku=iSku>=0?(row[iSku]||'').trim():'';
-        const key=(barcode||sku).trim();
-        if(!key) continue;
         // Price: first non-empty variant price for this item.
         let price=0;
         if(iPrice>=0){ const pv=parseFloat((row[iPrice]||'').replace(/[^0-9.\-]/g,'')); if(!isNaN(pv)) price=pv; }
@@ -640,6 +651,22 @@ function readFile(file){
         const qty=rawQty<0?0:rawQty;
         const negFlag=rawQty<0?rawQty:0;
         const attrs=variantAttrs(row, nameCarry);
+        // Barcode is the ONLY scan key. Items with no barcode can't be scanned; they go
+        // into a separate "No Barcode" list (keyed synthetically) for manual review, and
+        // are NOT counted as underage/overage. (SKU is a vendor reference, not scannable.)
+        if(!barcode){
+          const nbKey='NOBC::'+(handleCarry||sku||title||'item')+'::'+(attrs.size||'')+'::'+(attrs.color||'');
+          if(expected[nbKey]){
+            expected[nbKey].expected+=qty;
+          } else {
+            expected[nbKey]={title:title||'(untitled)',sku,barcode:'',expected:qty,
+                             size:attrs.size,color:attrs.color,extras:attrs.extras,
+                             sourceNeg:negFlag,price:price,vendor:vendor,noBarcode:true,
+                             suspectColor:null,suspectSize:null};
+          }
+          continue;
+        }
+        const key=barcode;
         if(expected[key]){
           expected[key].expected+=qty;
           if(negFlag) expected[key].sourceNeg=(expected[key].sourceNeg||0)+negFlag;
@@ -822,6 +849,7 @@ function confirmFlag(){
 function buildRows(){
   const rows=[];
   for(const [key,e] of Object.entries(S.expected)){
+    if(e.noBarcode) continue; // no-barcode items are handled in the reconciliation No Barcode section
     const counted=S.counts[key]||0;
     const delta=counted-e.expected;
     let status='match';
@@ -875,23 +903,30 @@ function showScan(){ show('screenScan'); focusScan(); refreshAll(); renderRecent
 let recOpenCard=null, recMatchedShowAll=false;
 function recData(){
   // Build category lists live from the current session
-  const under=[],over=[],unknown=[],matched=[];
+  const under=[],over=[],unknown=[],matched=[],nobarcode=[];
   for(const [key,e] of Object.entries(S.expected)){
+    // No-barcode items get their own section; reconcile identity is the synthetic key.
+    if(e.noBarcode){
+      nobarcode.push({key,rid:key,barcode:'',product:e.title,size:e.size||'',color:e.color||'',
+                      vendor:e.vendor||'',price:e.price||0,expected:e.expected||1,counted:0});
+      continue;
+    }
     const counted=S.counts[key]||0;
     const delta=counted-e.expected;
-    const base={key,barcode:e.barcode||key,product:e.title,size:e.size||'',color:e.color||'',
+    const base={key,rid:e.barcode||key,barcode:e.barcode||key,product:e.title,size:e.size||'',color:e.color||'',
                 vendor:e.vendor||'',price:e.price||0,expected:e.expected,counted};
     if(counted===0 && e.expected===0) continue; // zero-stock, skip
     if(delta<0) under.push(base);
     else if(delta>0) over.push(base);
     else if(counted>0) matched.push(base);
   }
-  for(const [key,n] of Object.entries(S.unknown||{})) unknown.push({key,barcode:key,product:'(not in export)',vendor:'',price:0,expected:0,counted:n});
+  for(const [key,n] of Object.entries(S.unknown||{})) unknown.push({key,rid:key,barcode:key,product:'(not in export)',vendor:'',price:0,expected:0,counted:n});
   under.sort((a,b)=>-(a.price*Math.abs(a.expected-a.counted)-b.price*Math.abs(b.expected-b.counted)));
   over.sort((a,b)=>-(a.price*Math.abs(a.expected-a.counted)-b.price*Math.abs(b.expected-b.counted)));
-  return {under,over,unknown,matched};
+  nobarcode.sort((a,b)=>-(a.price*a.expected-b.price*b.expected));
+  return {under,over,unknown,matched,nobarcode};
 }
-function recEff(d){ const st=(S.reconcile||{})[d.barcode]||{}; if(st.present) return d.expected; if(st.actual!=null&&st.actual!=='') return Math.max(0,parseInt(st.actual)||0); return d.counted; }
+function recEff(d){ const st=(S.reconcile||{})[d.rid||d.barcode]||{}; if(st.present) return d.expected; if(st.actual!=null&&st.actual!=='') return Math.max(0,parseInt(st.actual)||0); return d.counted; }
 function recResolved(d){ return recEff(d)>=d.expected; }
 function recMoney(v){ return '$'+Math.round(v).toLocaleString(); }
 function showReconcile(){
@@ -902,6 +937,7 @@ function showReconcile(){
   document.getElementById('rn_under').textContent=d.under.length.toLocaleString();
   document.getElementById('rn_over').textContent=d.over.length.toLocaleString();
   document.getElementById('rn_unknown').textContent=d.unknown.length.toLocaleString();
+  document.getElementById('rn_nobarcode').textContent=d.nobarcode.length.toLocaleString();
   document.getElementById('recTagline').textContent=S.name||'Current count';
   // partial-count banner
   const totalCounted=Object.values(S.counts||{}).reduce((a,b)=>a+b,0);
@@ -914,9 +950,10 @@ function showReconcile(){
 let recCache=null;
 function recToggle(which){
   recOpenCard = (recOpenCard===which)?null:which;
-  ['matched','under','over','unknown'].forEach(k=>{
+  const cardCls={matched:'matched',under:'under',over:'over',unknown:'unk',nobarcode:'nobc'};
+  ['matched','under','over','unknown','nobarcode'].forEach(k=>{
     document.getElementById('rd_'+k).classList.toggle('show', recOpenCard===k);
-    document.querySelector('.rec-card.'+(k==='unknown'?'unk':k)).classList.toggle('active', recOpenCard===k);
+    document.querySelector('.rec-card.'+cardCls[k]).classList.toggle('active', recOpenCard===k);
   });
   recRenderOpen();
 }
@@ -924,6 +961,7 @@ function recRenderOpen(){
   if(recOpenCard==='under') recRenderUnder();
   else if(recOpenCard==='over') recRenderOver();
   else if(recOpenCard==='unknown') recRenderUnknown();
+  else if(recOpenCard==='nobarcode') recRenderNobc();
   else if(recOpenCard==='matched'){ recMatchedShowAll=false; recRenderMatched(); }
 }
 function recRecalc(){
@@ -947,15 +985,15 @@ function recRenderUnder(){
   const body=document.getElementById('rec_under_body'); body.innerHTML=''; let shown=0;
   for(const x of d.under){
     if(q && !((x.product+' '+x.vendor+' '+x.barcode+' '+x.size+' '+x.color).toLowerCase().includes(q))) continue;
-    const st=(S.reconcile||{})[x.barcode]||{}; const gap=x.price*Math.max(0,x.expected-recEff(x));
+    const st=(S.reconcile||{})[x.rid]||{}; const gap=x.price*Math.max(0,x.expected-recEff(x));
     const variant=[x.size,x.color].filter(Boolean).join(' · ');
     const tr=document.createElement('tr'); if(recResolved(x)) tr.className='done';
-    tr.innerHTML="<td><input type='checkbox' "+(st.present?'checked':'')+" onchange=\"recTogP('"+esc(x.barcode)+"',this.checked)\"></td>"+
+    tr.innerHTML="<td><input type='checkbox' "+(st.present?'checked':'')+" onchange=\"recTogP('"+esc(x.rid)+"',this.checked)\"></td>"+
       "<td class='rv'>"+(gap>0?recMoney(gap):'—')+"</td>"+
       "<td>"+esc(x.product)+(variant?"<span class='tag' style='display:block'>"+esc(variant)+"</span>":'')+"</td>"+
       "<td class='vendorcell'>"+esc(x.vendor)+"</td>"+
       "<td class='num'>"+x.expected+"</td><td class='num'>"+x.counted+"</td>"+
-      "<td class='num'><input class='rcnt' type='text' value='"+(st.actual!=null?st.actual:'')+"' placeholder='"+x.counted+"' onchange=\"recSetA('"+esc(x.barcode)+"',this.value)\"></td>"+
+      "<td class='num'><input class='rcnt' type='text' value='"+(st.actual!=null?st.actual:'')+"' placeholder='"+x.counted+"' onchange=\"recSetA('"+esc(x.rid)+"',this.value)\"></td>"+
       "<td class='tag'>"+esc(x.barcode)+"</td>";
     body.appendChild(tr); shown++;
   }
@@ -964,8 +1002,43 @@ function recRenderUnder(){
 }
 function recTogP(bc,v){ if(!S.reconcile)S.reconcile={}; S.reconcile[bc]=S.reconcile[bc]||{}; S.reconcile[bc].present=v; if(v)S.reconcile[bc].actual=null; save(); recRenderUnder(); }
 function recSetA(bc,v){ if(!S.reconcile)S.reconcile={}; S.reconcile[bc]=S.reconcile[bc]||{}; S.reconcile[bc].actual=(v===''?null:v); if(v!=='')S.reconcile[bc].present=false; save(); recRenderUnder(); }
-function recMarkVendor(){ const v=prompt('Confirm ALL present for which vendor?'); if(!v)return; if(!S.reconcile)S.reconcile={}; let n=0; for(const x of recCache.under){ if((x.vendor||'').toLowerCase()===v.toLowerCase()){ S.reconcile[x.barcode]={present:true,actual:null}; n++; } } save(); recRenderUnder(); alert(n+' items from "'+v+'" marked present.'); }
+function recMarkVendor(){ const v=prompt('Confirm ALL present for which vendor?'); if(!v)return; if(!S.reconcile)S.reconcile={}; let n=0; for(const x of recCache.under){ if((x.vendor||'').toLowerCase()===v.toLowerCase()){ S.reconcile[x.rid]={present:true,actual:null}; n++; } } save(); recRenderUnder(); alert(n+' items from "'+v+'" marked present.'); }
 function recResetUnder(){ if(confirm('Clear all reconciliation marks?')){ S.reconcile={}; save(); recRenderUnder(); } }
+/* ---- No Barcode section ---- */
+function recRenderNobc(){
+  const d=recCache; const q=(document.getElementById('rec_nobc_search').value||'').toLowerCase();
+  const body=document.getElementById('rec_nobc_body'); body.innerHTML=''; let shown=0;
+  for(const x of d.nobarcode){
+    if(q && !((x.product+' '+x.vendor+' '+x.size+' '+x.color).toLowerCase().includes(q))) continue;
+    const st=(S.reconcile||{})[x.rid]||{}; const gap=x.price*Math.max(0,x.expected-recEff(x));
+    const variant=[x.size,x.color].filter(Boolean).join(' · ');
+    const tr=document.createElement('tr'); if(recResolved(x)) tr.className='done';
+    tr.innerHTML="<td><input type='checkbox' "+(st.present?'checked':'')+" onchange=\"recTogP('"+esc(x.rid)+"',this.checked)\"></td>"+
+      "<td class='rv'>"+(gap>0?recMoney(gap):'—')+"</td>"+
+      "<td>"+esc(x.product)+(variant?"<span class='tag' style='display:block'>"+esc(variant)+"</span>":'')+"</td>"+
+      "<td class='vendorcell'>"+esc(x.vendor)+"</td>"+
+      "<td class='num'>"+x.expected+"</td>"+
+      "<td class='num'><input class='rcnt' type='text' value='"+(st.actual!=null?st.actual:'')+"' placeholder='0' onchange=\"recSetA('"+esc(x.rid)+"',this.value)\"></td>";
+    body.appendChild(tr); shown++;
+  }
+  const total=d.nobarcode.reduce((s,x)=>s+x.price*x.expected,0);
+  const outstanding=d.nobarcode.filter(x=>!recResolved(x)).reduce((s,x)=>s+x.price*Math.max(0,x.expected-recEff(x)),0);
+  document.getElementById('rec_nobc_foot').innerHTML=shown+' of '+d.nobarcode.length+' no-barcode items · total value '+recMoney(total)+' · <b>'+recMoney(outstanding)+' unconfirmed</b>';
+}
+function recMarkVendorNobc(){ const v=prompt('Confirm ALL present for which vendor? (No-Barcode list)'); if(!v)return; if(!S.reconcile)S.reconcile={}; let n=0; for(const x of recCache.nobarcode){ if((x.vendor||'').toLowerCase()===v.toLowerCase()){ S.reconcile[x.rid]={present:true,actual:null}; n++; } } save(); recRenderNobc(); alert(n+' no-barcode items from "'+v+'" marked present.'); }
+function recExportNobc(){
+  const d=recCache||recData();
+  const head=['Status','Retail Value','Product','Size','Color','Vendor','Expected','Confirmed Count','Reconciliation'];
+  const lines=[head.join(',')];
+  for(const x of d.nobarcode){
+    const eff=recEff(x); const st=(S.reconcile||{})[x.rid]||{};
+    const rtxt=st.present?'Confirmed present':(st.actual!=null&&st.actual!==''?'Manual count: '+eff:'');
+    const status=recResolved(x)?'Confirmed':'Unconfirmed (verify / assign barcode)';
+    lines.push([status,(x.price*x.expected).toFixed(2),x.product,x.size,x.color,x.vendor,x.expected,eff,rtxt].map(csvCell).join(','));
+  }
+  const blob=new Blob([lines.join('\n')],{type:'text/csv'}); const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=(S.name||'inventory').replace(/[^\w\-]+/g,'_')+'_no_barcode.csv'; a.click(); URL.revokeObjectURL(a.href);
+}
 function recRenderOver(){
   const d=recCache; const q=(document.getElementById('rec_over_search').value||'').toLowerCase();
   const body=document.getElementById('rec_over_body'); body.innerHTML=''; let shown=0;
