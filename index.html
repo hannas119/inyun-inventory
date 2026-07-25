@@ -109,7 +109,12 @@
   /* reconciliation screen */
   .rec-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0 12px;}
   .rec-cards-5{grid-template-columns:repeat(5,1fr);}
+  .rec-cards-6{grid-template-columns:repeat(3,1fr);}
   .rec-card.nobc .rn{color:#7a5c00;}
+  .statusflag{margin:6px 0 2px;font-size:12px;font-weight:600;border-radius:8px;padding:5px 10px;display:inline-block;}
+  .statusflag.archived{background:#fdeaea;border:1px solid #f3b5b5;color:#a32d2d;}
+  .statusflag.draft{background:#eef0fb;border:1px solid #c3c8f0;color:#4a45a8;}
+  .rec-card.status .rn{color:#a32d2d;}
   .rec-card{background:var(--paper);border:2px solid var(--line);border-radius:12px;padding:13px 14px;cursor:pointer;transition:.12s;}
   .rec-card:hover{filter:brightness(.98);} .rec-card.active{border-color:var(--brand);box-shadow:0 2px 10px rgba(29,110,86,.12);}
   .rec-card .rn{font-size:22px;font-weight:700;} .rec-card .rl{font-size:11px;color:var(--muted);margin-top:2px;} .rec-card .rh{font-size:10px;color:#a9ada6;margin-top:4px;}
@@ -345,12 +350,13 @@
         <button onclick="showScan()">← Back to scanning</button>
       </div>
       <p class="sub" id="recPartialBanner" style="color:#8a6d00;margin-top:8px"></p>
-      <div class="rec-cards rec-cards-5" id="recCards">
+      <div class="rec-cards rec-cards-6" id="recCards">
         <div class="rec-card matched" onclick="recToggle('matched')"><div class="rn" id="rn_matched">0</div><div class="rl">Matched</div><div class="rh">click to search</div></div>
         <div class="rec-card under" onclick="recToggle('under')"><div class="rn" id="rn_under">0</div><div class="rl">Underage</div><div class="rh">click to reconcile</div></div>
         <div class="rec-card over" onclick="recToggle('over')"><div class="rn" id="rn_over">0</div><div class="rl">Overage</div><div class="rh">worklist</div></div>
         <div class="rec-card unk" onclick="recToggle('unknown')"><div class="rn" id="rn_unknown">0</div><div class="rl">Unknown</div><div class="rh">worklist</div></div>
         <div class="rec-card nobc" onclick="recToggle('nobarcode')"><div class="rn" id="rn_nobarcode">0</div><div class="rl">No Barcode</div><div class="rh">click to reconcile</div></div>
+        <div class="rec-card status" onclick="recToggle('statusflag')"><div class="rn" id="rn_statusflag">0</div><div class="rl">Archived/Draft scanned</div><div class="rh">reactivation list</div></div>
       </div>
       <div class="rec-money">
         <div class="rec-mbox"><div class="rbig" id="recOutVal">—</div><div class="rl">Underage outstanding (correct down)</div><div class="rsplit" id="recUnderSplit"></div></div>
@@ -395,6 +401,15 @@
         </div>
         <div class="tablescroll"><table><thead><tr><th>Present?</th><th class="num">Value</th><th>Product</th><th>Vendor</th><th class="num">Exp</th><th class="num">Actual</th></tr></thead><tbody id="rec_nobc_body"></tbody></table></div>
         <p class="tag" id="rec_nobc_foot" style="margin-top:8px"></p>
+      </div>
+      <div class="rec-detail" id="rd_statusflag">
+        <div class="action">These items were <b>scanned</b> (so they're physically in the store) but are marked <b>archived or draft</b> in Shopify. That's backwards — if they're on the floor and selling, they should be reactivated. Use this as your reactivation worklist.</div>
+        <div class="row" style="margin-bottom:10px">
+          <input type="text" id="rec_status_search" placeholder="Search product, vendor…" oninput="recRenderStatus()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px">
+          <button onclick="recExportStatus()">Export reactivation list CSV</button>
+        </div>
+        <div class="tablescroll"><table><thead><tr><th>Status</th><th>Product</th><th>Vendor</th><th class="num">Counted</th><th>Barcode</th></tr></thead><tbody id="rec_status_body"></tbody></table></div>
+        <p class="tag" id="rec_status_foot" style="margin-top:8px"></p>
       </div>
     </div>
   </div>
@@ -599,6 +614,7 @@ function readFile(file){
       const iBar=idx('Variant Barcode'), iSku=idx('Variant SKU'),
             iTitle=idx('Title'), iQty=idx('Variant Inventory Qty'), iHandle=idx('Handle');
       const iPrice=idx('Variant Price'), iVendor=idx('Vendor');
+      const iStatus=idx('Status');
       const optName=[idx('Option1 Name'),idx('Option2 Name'),idx('Option3 Name')];
       const optVal=[idx('Option1 Value'),idx('Option2 Value'),idx('Option3 Value')];
       if(iQty<0 || (iBar<0 && iSku<0))
@@ -622,7 +638,7 @@ function readFile(file){
         }
         return {size,color,extras};
       }
-      const expected={}; let titleCarry='', handleCarry='', nameCarry=['','',''], vendorCarry='';
+      const expected={}; let titleCarry='', handleCarry='', nameCarry=['','',''], vendorCarry='', statusCarry='';
       for(let r=1;r<rows.length;r++){
         const row=rows[r];
         // Reset inherited names when we enter a new product group (Handle changes)
@@ -639,6 +655,9 @@ function readFile(file){
         // Vendor lives on the product's first row; inherit down the group like Title.
         if(iVendor>=0 && (row[iVendor]||'').trim()) vendorCarry=(row[iVendor]||'').trim();
         const vendor=iVendor>=0?vendorCarry:'';
+        // Status (active/archived/draft) also lives on the product's first row; inherit down.
+        if(iStatus>=0 && (row[iStatus]||'').trim()) statusCarry=(row[iStatus]||'').trim();
+        const status=iStatus>=0?statusCarry:'';
         const barcode=iBar>=0?(row[iBar]||'').trim():'';
         const sku=iSku>=0?(row[iSku]||'').trim():'';
         // Price: first non-empty variant price for this item.
@@ -661,7 +680,7 @@ function readFile(file){
           } else {
             expected[nbKey]={title:title||'(untitled)',sku,barcode:'',expected:qty,
                              size:attrs.size,color:attrs.color,extras:attrs.extras,
-                             sourceNeg:negFlag,price:price,vendor:vendor,noBarcode:true,
+                             sourceNeg:negFlag,price:price,vendor:vendor,status:status,noBarcode:true,
                              suspectColor:null,suspectSize:null};
           }
           continue;
@@ -675,7 +694,7 @@ function readFile(file){
         }
         else expected[key]={title:title||'(untitled)',sku,barcode,expected:qty,
                             size:attrs.size,color:attrs.color,extras:attrs.extras,
-                            sourceNeg:negFlag,price:price,vendor:vendor,
+                            sourceNeg:negFlag,price:price,vendor:vendor,status:status,
                             suspectColor:detectSuspectColor(attrs.color),
                             suspectSize:detectSuspectSize(attrs.size)};
       }
@@ -739,7 +758,8 @@ function commitScan(raw){
     fb.className='feedback fb-match';
     const chips=variantChips(e);
     const suspect=suspectBadge(e);
-    fb.innerHTML=`<div style="flex:1"><div class="fb-title">${esc(e.title)}</div>${chips}${suspect}<div class="fb-sub">${esc(code)} · counted ${S.counts[code]} · expected ${e.expected}</div></div>`+feedbackFlagBtn(code);
+    const statusFlag=statusBadge(e);
+    fb.innerHTML=`<div style="flex:1"><div class="fb-title">${esc(e.title)}</div>${chips}${statusFlag}${suspect}<div class="fb-sub">${esc(code)} · counted ${S.counts[code]} · expected ${e.expected}</div></div>`+feedbackFlagBtn(code);
   } else {
     S.unknown[code]=(S.unknown[code]||0)+1;
     S.log.push('!'+code);
@@ -903,28 +923,31 @@ function showScan(){ show('screenScan'); focusScan(); refreshAll(); renderRecent
 let recOpenCard=null, recMatchedShowAll=false;
 function recData(){
   // Build category lists live from the current session
-  const under=[],over=[],unknown=[],matched=[],nobarcode=[];
+  const under=[],over=[],unknown=[],matched=[],nobarcode=[],statusflag=[];
   for(const [key,e] of Object.entries(S.expected)){
     // No-barcode items get their own section; reconcile identity is the synthetic key.
     if(e.noBarcode){
       nobarcode.push({key,rid:key,barcode:'',product:e.title,size:e.size||'',color:e.color||'',
-                      vendor:e.vendor||'',price:e.price||0,expected:e.expected||1,counted:0});
+                      vendor:e.vendor||'',price:e.price||0,status:e.status||'',expected:e.expected||1,counted:0});
       continue;
     }
     const counted=S.counts[key]||0;
     const delta=counted-e.expected;
+    const st=(e.status||'').toLowerCase();
     const base={key,rid:e.barcode||key,barcode:e.barcode||key,product:e.title,size:e.size||'',color:e.color||'',
-                vendor:e.vendor||'',price:e.price||0,expected:e.expected,counted};
+                vendor:e.vendor||'',price:e.price||0,status:e.status||'',expected:e.expected,counted};
+    // Scanned an item that's archived/draft in Shopify -> reactivation worklist
+    if(counted>0 && (st==='archived'||st==='draft')) statusflag.push(base);
     if(counted===0 && e.expected===0) continue; // zero-stock, skip
     if(delta<0) under.push(base);
     else if(delta>0) over.push(base);
     else if(counted>0) matched.push(base);
   }
-  for(const [key,n] of Object.entries(S.unknown||{})) unknown.push({key,rid:key,barcode:key,product:'(not in export)',vendor:'',price:0,expected:0,counted:n});
+  for(const [key,n] of Object.entries(S.unknown||{})) unknown.push({key,rid:key,barcode:key,product:'(not in export)',vendor:'',price:0,status:'',expected:0,counted:n});
   under.sort((a,b)=>-(a.price*Math.abs(a.expected-a.counted)-b.price*Math.abs(b.expected-b.counted)));
   over.sort((a,b)=>-(a.price*Math.abs(a.expected-a.counted)-b.price*Math.abs(b.expected-b.counted)));
   nobarcode.sort((a,b)=>-(a.price*a.expected-b.price*b.expected));
-  return {under,over,unknown,matched,nobarcode};
+  return {under,over,unknown,matched,nobarcode,statusflag};
 }
 function recEff(d){ const st=(S.reconcile||{})[d.rid||d.barcode]||{}; if(st.present) return d.expected; if(st.actual!=null&&st.actual!=='') return Math.max(0,parseInt(st.actual)||0); return d.counted; }
 function recResolved(d){ return recEff(d)>=d.expected; }
@@ -938,6 +961,7 @@ function showReconcile(){
   document.getElementById('rn_over').textContent=d.over.length.toLocaleString();
   document.getElementById('rn_unknown').textContent=d.unknown.length.toLocaleString();
   document.getElementById('rn_nobarcode').textContent=d.nobarcode.length.toLocaleString();
+  document.getElementById('rn_statusflag').textContent=d.statusflag.length.toLocaleString();
   document.getElementById('recTagline').textContent=S.name||'Current count';
   // partial-count banner
   const totalCounted=Object.values(S.counts||{}).reduce((a,b)=>a+b,0);
@@ -950,8 +974,8 @@ function showReconcile(){
 let recCache=null;
 function recToggle(which){
   recOpenCard = (recOpenCard===which)?null:which;
-  const cardCls={matched:'matched',under:'under',over:'over',unknown:'unk',nobarcode:'nobc'};
-  ['matched','under','over','unknown','nobarcode'].forEach(k=>{
+  const cardCls={matched:'matched',under:'under',over:'over',unknown:'unk',nobarcode:'nobc',statusflag:'status'};
+  ['matched','under','over','unknown','nobarcode','statusflag'].forEach(k=>{
     document.getElementById('rd_'+k).classList.toggle('show', recOpenCard===k);
     document.querySelector('.rec-card.'+cardCls[k]).classList.toggle('active', recOpenCard===k);
   });
@@ -962,6 +986,7 @@ function recRenderOpen(){
   else if(recOpenCard==='over') recRenderOver();
   else if(recOpenCard==='unknown') recRenderUnknown();
   else if(recOpenCard==='nobarcode') recRenderNobc();
+  else if(recOpenCard==='statusflag') recRenderStatus();
   else if(recOpenCard==='matched'){ recMatchedShowAll=false; recRenderMatched(); }
 }
 function recRecalc(){
@@ -1038,6 +1063,29 @@ function recExportNobc(){
   }
   const blob=new Blob([lines.join('\n')],{type:'text/csv'}); const a=document.createElement('a');
   a.href=URL.createObjectURL(blob); a.download=(S.name||'inventory').replace(/[^\w\-]+/g,'_')+'_no_barcode.csv'; a.click(); URL.revokeObjectURL(a.href);
+}
+/* ---- Archived/Draft scanned (reactivation worklist) ---- */
+function recRenderStatus(){
+  const d=recCache; const q=(document.getElementById('rec_status_search').value||'').toLowerCase();
+  const body=document.getElementById('rec_status_body'); body.innerHTML=''; let shown=0;
+  for(const x of d.statusflag){
+    if(q && !((x.product+' '+x.vendor+' '+x.barcode).toLowerCase().includes(q))) continue;
+    const variant=[x.size,x.color].filter(Boolean).join(' · ');
+    const badge=x.status.toLowerCase()==='archived'?"<span class='statusflag archived' style='font-size:11px;padding:2px 8px'>archived</span>":"<span class='statusflag draft' style='font-size:11px;padding:2px 8px'>draft</span>";
+    body.insertAdjacentHTML('beforeend',"<tr><td>"+badge+"</td><td>"+esc(x.product)+(variant?"<span class='tag' style='display:block'>"+esc(variant)+"</span>":'')+"</td><td class='vendorcell'>"+esc(x.vendor)+"</td><td class='num'>"+x.counted+"</td><td class='tag'>"+esc(x.barcode)+"</td></tr>");
+    shown++;
+  }
+  document.getElementById('rec_status_foot').textContent=shown+' of '+d.statusflag.length+' scanned archived/draft items (should be reactivated)';
+}
+function recExportStatus(){
+  const d=recCache||recData();
+  const head=['Shopify Status','Product','Size','Color','Vendor','Counted','Barcode','Action'];
+  const lines=[head.join(',')];
+  for(const x of d.statusflag){
+    lines.push([x.status,x.product,x.size,x.color,x.vendor,x.counted,x.barcode,'Reactivate in Shopify'].map(csvCell).join(','));
+  }
+  const blob=new Blob([lines.join('\n')],{type:'text/csv'}); const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=(S.name||'inventory').replace(/[^\w\-]+/g,'_')+'_reactivation_list.csv'; a.click(); URL.revokeObjectURL(a.href);
 }
 function recRenderOver(){
   const d=recCache; const q=(document.getElementById('rec_over_search').value||'').toLowerCase();
@@ -1225,6 +1273,12 @@ function suspectBadge(e){
   if(e.suspectColor) out.push(`<div class="suspect"><span class="suspect-tag">⚠ Auto-suspect</span> ${esc(e.suspectColor.reason)} — likely should be "${esc(e.suspectColor.suggest)}" <span class="suspect-verify">(verify)</span></div>`);
   if(e.suspectSize)  out.push(`<div class="suspect"><span class="suspect-tag">⚠ Auto-suspect</span> ${esc(e.suspectSize.reason)} — likely should be "${esc(e.suspectSize.suggest)}" <span class="suspect-verify">(verify)</span></div>`);
   return out.join('');
+}
+function statusBadge(e){
+  const s=(e.status||'').toLowerCase();
+  if(s==='archived') return `<div class="statusflag archived">⚠ ARCHIVED in Shopify — item is here, should be reactivated</div>`;
+  if(s==='draft')    return `<div class="statusflag draft">⚠ DRAFT in Shopify — item is here, should be published/activated</div>`;
+  return '';
 }
 
 // Close flag modal on backdrop click or Escape
