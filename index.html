@@ -115,6 +115,8 @@
   .statusflag.archived{background:#fdeaea;border:1px solid #f3b5b5;color:#a32d2d;}
   .statusflag.draft{background:#eef0fb;border:1px solid #c3c8f0;color:#4a45a8;}
   .rec-card.status .rn{color:#a32d2d;}
+  .showresolved{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--muted);cursor:pointer;}
+  .showresolved input{width:16px;height:16px;accent-color:var(--brand);cursor:pointer;}
   .rec-card{background:var(--paper);border:2px solid var(--line);border-radius:12px;padding:13px 14px;cursor:pointer;transition:.12s;}
   .rec-card:hover{filter:brightness(.98);} .rec-card.active{border-color:var(--brand);box-shadow:0 2px 10px rgba(29,110,86,.12);}
   .rec-card .rn{font-size:22px;font-weight:700;} .rec-card .rl{font-size:11px;color:var(--muted);margin-top:2px;} .rec-card .rh{font-size:10px;color:#a9ada6;margin-top:4px;}
@@ -367,8 +369,10 @@
         <div class="action">Check "Present" for items physically here (sets counted = expected). Or type the actual quantity found. Whatever's left is a record to correct DOWN in Shopify.</div>
         <div class="row" style="margin-bottom:10px">
           <input type="text" id="rec_under_search" placeholder="Search product, vendor, barcode…" oninput="recRenderUnder()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px">
+          <label class="showresolved"><input type="checkbox" id="rec_under_showresolved" onchange="recRenderUnder()"> Show resolved</label>
           <button onclick="recMarkVendor()">Confirm all of a vendor…</button>
           <button onclick="recExport()">Export reconciled CSV</button>
+          <button onclick="recPrintUnder()">🖨 Print / PDF</button>
           <button class="ghost" onclick="recResetUnder()">Reset</button>
         </div>
         <div class="tablescroll"><table><thead><tr><th>Present?</th><th class="num">Value</th><th>Product</th><th>Vendor</th><th class="num">Exp</th><th class="num">Cnt</th><th class="num">Actual</th><th>Barcode</th></tr></thead><tbody id="rec_under_body"></tbody></table></div>
@@ -376,19 +380,19 @@
       </div>
       <div class="rec-detail" id="rd_over">
         <div class="action">Likely unrecorded returns or receiving. Correct Shopify quantity UP. Resolves on next count.</div>
-        <div class="row" style="margin-bottom:10px"><input type="text" id="rec_over_search" placeholder="Search…" oninput="recRenderOver()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px"></div>
+        <div class="row" style="margin-bottom:10px"><input type="text" id="rec_over_search" placeholder="Search…" oninput="recRenderOver()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px"><button onclick="recPrintOver()">🖨 Print / PDF</button></div>
         <div class="tablescroll"><table><thead><tr><th class="num">Value</th><th>Product</th><th>Vendor</th><th class="num">Exp</th><th class="num">Cnt</th><th class="num">Δ</th><th>Barcode</th></tr></thead><tbody id="rec_over_body"></tbody></table></div>
         <p class="tag" id="rec_over_foot" style="margin-top:8px"></p>
       </div>
       <div class="rec-detail" id="rd_unknown">
         <div class="action">Scanned but not in the catalog. Add to Shopify or confirm mis-scans.</div>
-        <div class="row" style="margin-bottom:10px"><input type="text" id="rec_unknown_search" placeholder="Search barcode…" oninput="recRenderUnknown()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px"></div>
+        <div class="row" style="margin-bottom:10px"><input type="text" id="rec_unknown_search" placeholder="Search barcode…" oninput="recRenderUnknown()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px"><button onclick="recPrintUnknown()">🖨 Print / PDF</button></div>
         <div class="tablescroll"><table><thead><tr><th>Barcode</th><th class="num">Units counted</th></tr></thead><tbody id="rec_unknown_body"></tbody></table></div>
         <p class="tag" id="rec_unknown_foot" style="margin-top:8px"></p>
       </div>
       <div class="rec-detail" id="rd_matched">
         <div class="action">These reconciled cleanly. The full list is large, so it's hidden until you search.</div>
-        <div class="row" style="margin-bottom:10px"><input type="text" id="rec_matched_search" placeholder="Search product, vendor, barcode…" oninput="recRenderMatched()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px"><button onclick="recShowAllMatched()">Show all</button></div>
+        <div class="row" style="margin-bottom:10px"><input type="text" id="rec_matched_search" placeholder="Search product, vendor, barcode…" oninput="recRenderMatched()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px"><button onclick="recShowAllMatched()">Show all</button><button onclick="recPrintMatched()">🖨 Print / PDF</button></div>
         <div class="tablescroll"><table><thead><tr><th>Product</th><th>Vendor</th><th class="num">Qty</th><th>Barcode</th></tr></thead><tbody id="rec_matched_body"></tbody></table></div>
         <p class="tag" id="rec_matched_foot" style="margin-top:8px"></p>
       </div>
@@ -396,8 +400,10 @@
         <div class="action">These items have <b>no barcode</b> in Shopify, so they can't be scanned (the store doesn't barcode most jewelry). They aren't counted as underage. Walk the items and check "Present" for each one you can physically find, or enter the actual quantity. Anything left unconfirmed is a record to verify — and a reminder to assign a barcode.</div>
         <div class="row" style="margin-bottom:10px">
           <input type="text" id="rec_nobc_search" placeholder="Search product, vendor…" oninput="recRenderNobc()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px">
+          <label class="showresolved"><input type="checkbox" id="rec_nobc_showresolved" onchange="recRenderNobc()"> Show resolved</label>
           <button onclick="recMarkVendorNobc()">Confirm all of a vendor…</button>
           <button onclick="recExportNobc()">Export No-Barcode CSV</button>
+          <button onclick="recPrintNobc()">🖨 Print / PDF</button>
         </div>
         <div class="tablescroll"><table><thead><tr><th>Present?</th><th class="num">Value</th><th>Product</th><th>Vendor</th><th class="num">Exp</th><th class="num">Actual</th></tr></thead><tbody id="rec_nobc_body"></tbody></table></div>
         <p class="tag" id="rec_nobc_foot" style="margin-top:8px"></p>
@@ -407,6 +413,7 @@
         <div class="row" style="margin-bottom:10px">
           <input type="text" id="rec_status_search" placeholder="Search product, vendor…" oninput="recRenderStatus()" style="padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:200px">
           <button onclick="recExportStatus()">Export reactivation list CSV</button>
+          <button onclick="recPrintStatus()">🖨 Print / PDF</button>
         </div>
         <div class="tablescroll"><table><thead><tr><th>Status</th><th>Product</th><th>Vendor</th><th class="num">Counted</th><th>Barcode</th></tr></thead><tbody id="rec_status_body"></tbody></table></div>
         <p class="tag" id="rec_status_foot" style="margin-top:8px"></p>
@@ -952,6 +959,38 @@ function recData(){
 function recEff(d){ const st=(S.reconcile||{})[d.rid||d.barcode]||{}; if(st.present) return d.expected; if(st.actual!=null&&st.actual!=='') return Math.max(0,parseInt(st.actual)||0); return d.counted; }
 function recResolved(d){ return recEff(d)>=d.expected; }
 function recMoney(v){ return '$'+Math.round(v).toLocaleString(); }
+/* Print/Save-as-PDF a single reconciliation section, mirroring the CURRENT view
+   (its table as rendered = respects hide-resolved and search) plus a title/summary. */
+function recPrintSection(sectionId, title, summaryHtml){
+  const detail=document.getElementById(sectionId);
+  const table=detail.querySelector('table');
+  if(!table){ return; }
+  // Clone the table and strip interactive controls, converting them to plain text
+  const clone=table.cloneNode(true);
+  clone.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+    const span=document.createElement('span'); span.textContent=cb.checked?'✓ Present':'—';
+    cb.replaceWith(span);
+  });
+  clone.querySelectorAll('input[type=text]').forEach(inp=>{
+    const span=document.createElement('span'); span.textContent=inp.value?inp.value:'';
+    inp.replaceWith(span);
+  });
+  const when=new Date().toLocaleString();
+  const w=window.open('','_blank');
+  w.document.write('<html><head><meta charset="utf-8"><title>'+title+'</title><style>'+
+    'body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1c2321;padding:24px;}'+
+    'h1{font-size:20px;margin:0 0 4px;} .meta{color:#666;font-size:12px;margin-bottom:14px;}'+
+    '.summary{font-size:13px;margin:0 0 14px;padding:8px 12px;background:#f4f4ef;border-radius:8px;}'+
+    'table{width:100%;border-collapse:collapse;font-size:12px;} th{text-align:left;background:#f4f4ef;padding:6px 8px;border-bottom:1px solid #ccc;font-size:11px;text-transform:uppercase;letter-spacing:.03em;}'+
+    'td{padding:5px 8px;border-bottom:1px solid #eee;} .num{text-align:right;} tr.done{color:#1d9e75;}'+
+    '@media print{body{padding:0;}}</style></head><body>');
+  w.document.write('<h1>'+title+'</h1><div class="meta">'+(S.name||'Count')+' · printed '+when+'</div>');
+  if(summaryHtml) w.document.write('<div class="summary">'+summaryHtml+'</div>');
+  w.document.write(clone.outerHTML);
+  w.document.write('</body></html>');
+  w.document.close();
+  setTimeout(()=>{ w.focus(); w.print(); }, 300);
+}
 function showReconcile(){
   if(!S.reconcile) S.reconcile={};
   show('screenReconcile');
@@ -1007,12 +1046,15 @@ function recRecalc(){
 }
 function recRenderUnder(){
   const d=recCache; const q=(document.getElementById('rec_under_search').value||'').toLowerCase();
-  const body=document.getElementById('rec_under_body'); body.innerHTML=''; let shown=0;
+  const showResolved=document.getElementById('rec_under_showresolved').checked;
+  const body=document.getElementById('rec_under_body'); body.innerHTML=''; let shown=0, hidden=0;
   for(const x of d.under){
     if(q && !((x.product+' '+x.vendor+' '+x.barcode+' '+x.size+' '+x.color).toLowerCase().includes(q))) continue;
+    const resolved=recResolved(x);
+    if(resolved && !showResolved){ hidden++; continue; } // hide resolved by default
     const st=(S.reconcile||{})[x.rid]||{}; const gap=x.price*Math.max(0,x.expected-recEff(x));
     const variant=[x.size,x.color].filter(Boolean).join(' · ');
-    const tr=document.createElement('tr'); if(recResolved(x)) tr.className='done';
+    const tr=document.createElement('tr'); if(resolved) tr.className='done';
     tr.innerHTML="<td><input type='checkbox' "+(st.present?'checked':'')+" onchange=\"recTogP('"+esc(x.rid)+"',this.checked)\"></td>"+
       "<td class='rv'>"+(gap>0?recMoney(gap):'—')+"</td>"+
       "<td>"+esc(x.product)+(variant?"<span class='tag' style='display:block'>"+esc(variant)+"</span>":'')+"</td>"+
@@ -1022,8 +1064,15 @@ function recRenderUnder(){
       "<td class='tag'>"+esc(x.barcode)+"</td>";
     body.appendChild(tr); shown++;
   }
-  document.getElementById('rec_under_foot').textContent=shown+' of '+d.under.length+' underage items';
+  document.getElementById('rec_under_foot').textContent=shown+' of '+d.under.length+' underage items'+(hidden?(' · '+hidden+' resolved hidden'):'');
   recRecalc();
+}
+function recPrintUnder(){
+  const d=recCache; let out=0,res=0;
+  for(const x of d.under){ const orig=x.price*Math.abs(x.expected-x.counted); const eg=x.price*Math.max(0,x.expected-recEff(x)); out+=eg; res+=(orig-eg); }
+  const showResolved=document.getElementById('rec_under_showresolved').checked;
+  const summary='Outstanding to correct: <b>'+recMoney(out)+'</b> · reconciled: '+recMoney(res)+(showResolved?' · showing resolved items':' · resolved items hidden');
+  recPrintSection('rd_under','Underage — Reconciliation', summary);
 }
 function recTogP(bc,v){ if(!S.reconcile)S.reconcile={}; S.reconcile[bc]=S.reconcile[bc]||{}; S.reconcile[bc].present=v; if(v)S.reconcile[bc].actual=null; save(); recRenderUnder(); }
 function recSetA(bc,v){ if(!S.reconcile)S.reconcile={}; S.reconcile[bc]=S.reconcile[bc]||{}; S.reconcile[bc].actual=(v===''?null:v); if(v!=='')S.reconcile[bc].present=false; save(); recRenderUnder(); }
@@ -1032,12 +1081,15 @@ function recResetUnder(){ if(confirm('Clear all reconciliation marks?')){ S.reco
 /* ---- No Barcode section ---- */
 function recRenderNobc(){
   const d=recCache; const q=(document.getElementById('rec_nobc_search').value||'').toLowerCase();
-  const body=document.getElementById('rec_nobc_body'); body.innerHTML=''; let shown=0;
+  const showResolved=document.getElementById('rec_nobc_showresolved').checked;
+  const body=document.getElementById('rec_nobc_body'); body.innerHTML=''; let shown=0, hidden=0;
   for(const x of d.nobarcode){
     if(q && !((x.product+' '+x.vendor+' '+x.size+' '+x.color).toLowerCase().includes(q))) continue;
+    const resolved=recResolved(x);
+    if(resolved && !showResolved){ hidden++; continue; }
     const st=(S.reconcile||{})[x.rid]||{}; const gap=x.price*Math.max(0,x.expected-recEff(x));
     const variant=[x.size,x.color].filter(Boolean).join(' · ');
-    const tr=document.createElement('tr'); if(recResolved(x)) tr.className='done';
+    const tr=document.createElement('tr'); if(resolved) tr.className='done';
     tr.innerHTML="<td><input type='checkbox' "+(st.present?'checked':'')+" onchange=\"recTogP('"+esc(x.rid)+"',this.checked)\"></td>"+
       "<td class='rv'>"+(gap>0?recMoney(gap):'—')+"</td>"+
       "<td>"+esc(x.product)+(variant?"<span class='tag' style='display:block'>"+esc(variant)+"</span>":'')+"</td>"+
@@ -1048,7 +1100,15 @@ function recRenderNobc(){
   }
   const total=d.nobarcode.reduce((s,x)=>s+x.price*x.expected,0);
   const outstanding=d.nobarcode.filter(x=>!recResolved(x)).reduce((s,x)=>s+x.price*Math.max(0,x.expected-recEff(x)),0);
-  document.getElementById('rec_nobc_foot').innerHTML=shown+' of '+d.nobarcode.length+' no-barcode items · total value '+recMoney(total)+' · <b>'+recMoney(outstanding)+' unconfirmed</b>';
+  document.getElementById('rec_nobc_foot').innerHTML=shown+' of '+d.nobarcode.length+' no-barcode items'+(hidden?(' · '+hidden+' resolved hidden'):'')+' · total value '+recMoney(total)+' · <b>'+recMoney(outstanding)+' unconfirmed</b>';
+}
+function recPrintNobc(){
+  const d=recCache;
+  const total=d.nobarcode.reduce((s,x)=>s+x.price*x.expected,0);
+  const outstanding=d.nobarcode.filter(x=>!recResolved(x)).reduce((s,x)=>s+x.price*Math.max(0,x.expected-recEff(x)),0);
+  const showResolved=document.getElementById('rec_nobc_showresolved').checked;
+  const summary='Total value: '+recMoney(total)+' · unconfirmed: <b>'+recMoney(outstanding)+'</b>'+(showResolved?' · showing resolved':' · resolved hidden');
+  recPrintSection('rd_nobarcode','No Barcode — Reconciliation', summary);
 }
 function recMarkVendorNobc(){ const v=prompt('Confirm ALL present for which vendor? (No-Barcode list)'); if(!v)return; if(!S.reconcile)S.reconcile={}; let n=0; for(const x of recCache.nobarcode){ if((x.vendor||'').toLowerCase()===v.toLowerCase()){ S.reconcile[x.rid]={present:true,actual:null}; n++; } } save(); recRenderNobc(); alert(n+' no-barcode items from "'+v+'" marked present.'); }
 function recExportNobc(){
@@ -1112,6 +1172,10 @@ function recRenderMatched(){
   document.getElementById('rec_matched_foot').textContent=shown+(shown>=500&&!q?'+ (refine search)':'')+' of '+d.matched.length+' matched';
 }
 function recShowAllMatched(){ recMatchedShowAll=true; recRenderMatched(); }
+function recPrintOver(){ const d=recCache; let ov=0; for(const x of d.over) ov+=x.price*Math.abs(x.expected-x.counted); recPrintSection('rd_over','Overage — Correct Up in Shopify','Overage items: '+d.over.length+' · retail value '+recMoney(ov)); }
+function recPrintUnknown(){ const d=recCache; recPrintSection('rd_unknown','Unknown Barcodes — Add to Shopify','Unknown barcodes: '+d.unknown.length); }
+function recPrintStatus(){ const d=recCache; recPrintSection('rd_statusflag','Archived/Draft Scanned — Reactivation List','Items scanned but archived/draft in Shopify: '+d.statusflag.length+' — reactivate these'); }
+function recPrintMatched(){ recPrintSection('rd_matched','Matched Items', 'Matched items (records correct). Note: only currently-displayed rows print; use search or Show all first.'); }
 function recExport(){
   const d=recCache||recData();
   const head=['Status','Retail Value Outstanding','Product','Size','Color','Vendor','Expected','Original Counted','Reconciled Counted','Delta','Unit Price','Barcode','Reconciliation'];
