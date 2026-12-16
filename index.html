@@ -444,6 +444,15 @@ function parseCSV(text){
   return rows.filter(r=>r.length>1||(r.length===1&&r[0]!==''));
 }
 
+/* Remove the leading text-marker apostrophe Excel/Numbers adds to barcodes on a
+   Shopify export (straight ' or curly ’), plus any surrounding whitespace, so the
+   person uploading never has to pre-clean the file. Returns the clean barcode. */
+function stripBarcodeTick(v){
+  let s=(v==null?'':String(v)).trim();
+  if(s.charAt(0)==="'"||s.charAt(0)==="\u2019"){ s=s.slice(1).trim(); }
+  return s;
+}
+
 /* ---------- state ---------- */
 const STORE_KEY='inv_scanner_session_v1';
 
@@ -665,7 +674,11 @@ function readFile(file){
         // Status (active/archived/draft) also lives on the product's first row; inherit down.
         if(iStatus>=0 && (row[iStatus]||'').trim()) statusCarry=(row[iStatus]||'').trim();
         const status=iStatus>=0?statusCarry:'';
-        const barcode=iBar>=0?(row[iBar]||'').trim():'';
+        // Shopify exports opened in Excel/Numbers prefix barcodes with a leading
+        // apostrophe (text-marker). Strip it automatically so files are ready as-is —
+        // the person uploading never has to pre-clean. Handles straight ' and curly ’,
+        // and any whitespace around it.
+        const barcode=iBar>=0?stripBarcodeTick(row[iBar]):'';
         const sku=iSku>=0?(row[iSku]||'').trim():'';
         // Price: first non-empty variant price for this item.
         let price=0;
