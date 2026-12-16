@@ -424,7 +424,7 @@
 
 </div>
 
-<div id="versionStamp">Version 1.9 · updated 2026-12-16</div>
+<div id="versionStamp">Version 2.1 · updated 2026-12-16</div>
 
 <script>
 /* ---------- tiny CSV parser (handles quotes, commas, newlines) ---------- */
@@ -630,14 +630,22 @@ function readFile(file){
       if(rows.length<2) throw new Error('empty');
       const header=rows[0].map(h=>h.trim());
       const idx=name=>header.findIndex(h=>h.toLowerCase()===name.toLowerCase());
-      const iBar=idx('Variant Barcode'), iSku=idx('Variant SKU'),
+      // Try several possible column names (Shopify has shipped both singular and plural
+      // headers, e.g. "Variant Barcode" vs "Variant Barcodes"); use the first that exists.
+      const idxAny=(...names)=>{ for(const n of names){ const i=idx(n); if(i>=0) return i; } return -1; };
+      const iBar=idxAny('Variant Barcode','Variant Barcodes','Barcode','Barcodes'), iSku=idx('Variant SKU'),
             iTitle=idx('Title'), iQty=idx('Variant Inventory Qty'), iHandle=idx('Handle');
       const iPrice=idx('Variant Price'), iVendor=idx('Vendor');
       const iStatus=idx('Status');
       const optName=[idx('Option1 Name'),idx('Option2 Name'),idx('Option3 Name')];
       const optVal=[idx('Option1 Value'),idx('Option2 Value'),idx('Option3 Value')];
-      if(iQty<0 || (iBar<0 && iSku<0))
-        throw new Error('This doesn\u2019t look like a Shopify product export — missing barcode/SKU or inventory quantity columns.');
+      // Specific, friendly guard: no barcode column at all. This is the one that
+      // silently broke a count before (a renamed "Variant Barcodes" column), so give
+      // a clear message aimed at whoever is running the inventory.
+      if(iBar<0)
+        throw new Error('Barcodes not detected in this file. Please contact the developer.');
+      if(iQty<0)
+        throw new Error('This doesn\u2019t look like a Shopify product export — missing the inventory quantity column.');
       // Pull size/color by reading each option's NAME, not its fixed position —
       // Shopify orders Option1/2/3 inconsistently across products.
       // Shopify only writes Option Names on a product's FIRST row; variant rows
@@ -723,8 +731,11 @@ function readFile(file){
       }
       const n=Object.keys(expected).length;
       if(!n) throw new Error('No scannable barcodes or SKUs found in the file.');
+      // Count barcoded vs no-barcode so the loader gets positive proof barcodes were found.
+      let barcodedCount=0, noBarcodeCount=0;
+      for(const k in expected){ if(expected[k].noBarcode) noBarcodeCount++; else barcodedCount++; }
       pendingCSV={expected,count:n};
-      ok.textContent=`✓ ${file.name} — ${n.toLocaleString()} variants loaded`;
+      ok.textContent=`✓ ${file.name} — ${barcodedCount.toLocaleString()} barcoded items found`+(noBarcodeCount?` (plus ${noBarcodeCount.toLocaleString()} no-barcode)`:'');
       document.getElementById('beginBtn').disabled=false;
       if(!document.getElementById('sessName').value)
         document.getElementById('sessName').value=file.name.replace(/\.csv$/i,'')+' count';
